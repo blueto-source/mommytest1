@@ -1,0 +1,806 @@
+
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PulseControl — Web Notification & Live Admin Simulator</title>
+  <!-- Load Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Load Google Font: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet"
+  />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            obsidian: '#070709',
+            charcoal: '#0f0f13',
+            surface: '#16161c',
+            crimson: {
+              400: '#ff4d6d',
+              500: '#e11d48',
+              600: '#be123c',
+              900: '#4c0519',
+            },
+          },
+          boxShadow: {
+            crimsonGlow: '0 0 28px -6px rgba(225, 29, 72, 0.45)',
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Hardware-accelerated custom animations */
+    @keyframes slideInRight {
+      from {
+        opacity: 0;
+        transform: translate3d(24px, -8px, 0) scale(0.96);
+      }
+      to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+    }
+
+    @keyframes pulseUpdate {
+      0% {
+        transform: scale(1);
+        box-shadow: 0 0 0 0 rgba(225, 29, 72, 0.55);
+      }
+      50% {
+        transform: scale(1.015);
+        box-shadow: 0 0 0 10px rgba(225, 29, 72, 0);
+      }
+      100% {
+        transform: scale(1);
+        box-shadow: 0 0 0 0 rgba(225, 29, 72, 0);
+      }
+    }
+
+    @keyframes fadeSlideUp {
+      from {
+        opacity: 0;
+        transform: translate3d(0, 12px, 0);
+      }
+      to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+      }
+    }
+
+    .toast-enter {
+      animation: slideInRight 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    .live-pulse {
+      animation: pulseUpdate 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .item-enter {
+      animation: fadeSlideUp 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0b0b0e;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #272730;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #e11d48;
+    }
+  </style>
+</head>
+<body class="bg-obsidian text-zinc-100 font-sans antialiased min-h-screen flex flex-col selection:bg-crimson-500/30 selection:text-white">
+
+  <!-- Global In-App Toast Container (Fallback & Simultaneous Visual Feedback) -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-3 w-[calc(100vw-2rem)] max-w-sm pointer-events-none"></div>
+
+  <!-- Top Status Bar -->
+  <header class="sticky top-0 z-40 border-b border-zinc-800/80 bg-obsidian/85 backdrop-blur-xl">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand -->
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-crimson-500/15 border border-crimson-500/40 flex items-center justify-center shadow-crimsonGlow">
+          <svg class="w-5 h-5 text-crimson-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-sm sm:text-base font-semibold tracking-tight text-white flex items-center gap-2">
+            PulseControl
+            <span class="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-400">Simulator</span>
+          </h1>
+          <p class="text-xs text-zinc-500 hidden sm:block">Web Notification API &amp; Real-Time Admin Control</p>
+        </div>
+      </div>
+
+      <!-- Permission Status & Request CTA -->
+      <div class="flex items-center gap-2.5 sm:gap-3">
+        <div id="permission-pill" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border border-zinc-800 bg-charcoal">
+          <span id="permission-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span class="text-zinc-400">Browser Permission:</span>
+          <span id="permission-label" class="font-mono text-white">Checking...</span>
+        </div>
+
+        <button
+          id="enable-notifications-btn"
+          type="button"
+          class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-crimson-500 hover:bg-crimson-600 active:scale-[0.98] text-white transition-all shadow-crimsonGlow flex items-center gap-1.5 cursor-pointer"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+          </svg>
+          <span>Enable Notifications</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Sandbox / Restriction Banner (Shown automatically when iframe or unsupported browser blocks native OS notifications) -->
+    <div id="sandbox-warning" class="hidden border-t border-crimson-900/60 bg-crimson-900/20 px-4 sm:px-6 py-2">
+      <div class="max-w-7xl mx-auto flex items-center gap-2 text-xs text-crimson-400">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+        </svg>
+        <span id="sandbox-warning-text">
+          Preview environment restricts native OS notifications. All alerts will gracefully display as live in-app toast popups so you can still test every feature.
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex flex-col gap-6">
+    <!-- Split Pane Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- LEFT PANEL: Admin Control -->
+      <section class="lg:col-span-7 bg-charcoal border border-zinc-800/90 rounded-2xl p-5 sm:p-6 flex flex-col gap-6">
+        <div class="flex items-center justify-between gap-2 pb-4 border-b border-zinc-800/80">
+          <div>
+            <h2 class="text-base sm:text-lg font-semibold text-white flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-crimson-500 animate-pulse"></span>
+              Admin Control
+            </h2>
+            <p class="text-xs text-zinc-400 mt-0.5">Compose notifications or push instant state changes to connected users.</p>
+          </div>
+          <span class="text-[11px] font-mono px-2 py-1 rounded-lg bg-surface border border-zinc-800 text-zinc-400">
+            ROLE: ADMIN
+          </span>
+        </div>
+
+        <!-- Notification Form -->
+        <div class="space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="space-y-1.5">
+              <label for="notif-title" class="text-xs font-medium text-zinc-300">Notification Title</label>
+              <input
+                id="notif-title"
+                type="text"
+                value="New Feature Live"
+                placeholder="e.g., Flash Update Available"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-surface border border-zinc-800 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-crimson-500 focus:ring-1 focus:ring-crimson-500 transition-colors"
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <label for="notif-badge" class="text-xs font-medium text-zinc-300">Action Tag / Badge <span class="text-zinc-500">(optional)</span></label>
+              <input
+                id="notif-badge"
+                type="text"
+                value="LIVE v2.4"
+                placeholder="e.g., URGENT, NEW, DROP"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-surface border border-zinc-800 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-crimson-500 focus:ring-1 focus:ring-crimson-500 transition-colors font-mono"
+              />
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <label for="notif-body" class="text-xs font-medium text-zinc-300">Message Body</label>
+            <textarea
+              id="notif-body"
+              rows="2"
+              placeholder="Write the message users will receive..."
+              class="w-full px-3.5 py-2.5 rounded-xl bg-surface border border-zinc-800 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-crimson-500 focus:ring-1 focus:ring-crimson-500 transition-colors resize-none"
+            >Dark mode sync and instant push alerts are now enabled across all active sessions.</textarea>
+          </div>
+
+          <!-- Type & Delay Controls -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+            <!-- Notification Type -->
+            <div class="space-y-1.5">
+              <span class="text-xs font-medium text-zinc-300 block">Notification Type</span>
+              <div id="type-selector" class="grid grid-cols-3 gap-2">
+                <button type="button" data-type="Update" class="type-btn px-2.5 py-2 rounded-xl text-xs font-medium border transition-all cursor-pointer bg-crimson-500/15 border-crimson-500 text-white">
+                  Update
+                </button>
+                <button type="button" data-type="Alert" class="type-btn px-2.5 py-2 rounded-xl text-xs font-medium border transition-all cursor-pointer bg-surface border-zinc-800 text-zinc-400 hover:border-zinc-700">
+                  Alert
+                </button>
+                <button type="button" data-type="Live Drop" class="type-btn px-2.5 py-2 rounded-xl text-xs font-medium border transition-all cursor-pointer bg-surface border-zinc-800 text-zinc-400 hover:border-zinc-700">
+                  Live Drop
+                </button>
+              </div>
+            </div>
+
+            <!-- Delay Selector -->
+            <div class="space-y-1.5">
+              <span class="text-xs font-medium text-zinc-300 block">Delivery Delay <span class="text-zinc-500">(test tab switch)</span></span>
+              <div id="delay-selector" class="grid grid-cols-3 gap-2">
+                <button type="button" data-delay="0" class="delay-btn px-2.5 py-2 rounded-xl text-xs font-medium border transition-all cursor-pointer bg-crimson-500/15 border-crimson-500 text-white">
+                  Instant
+                </button>
+                <button type="button" data-delay="3" class="delay-btn px-2.5 py-2 rounded-xl text-xs font-medium border transition-all cursor-pointer bg-surface border-zinc-800 text-zinc-400 hover:border-zinc-700">
+                  3s Delay
+                </button>
+                <button type="button" data-delay="5" class="delay-btn px-2.5 py-2 rounded-xl text-xs font-medium border transition-all cursor-pointer bg-surface border-zinc-800 text-zinc-400 hover:border-zinc-700">
+                  5s Delay
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Primary Action Buttons -->
+          <div class="flex flex-col sm:flex-row gap-3 pt-2">
+            <button
+              id="send-notification-btn"
+              type="button"
+              class="flex-1 py-3 px-4 rounded-xl bg-crimson-500 hover:bg-crimson-600 active:scale-[0.99] text-white text-sm font-semibold transition-all shadow-crimsonGlow flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
+              </svg>
+              <span id="send-btn-label">Send Notification</span>
+            </button>
+
+            <button
+              id="push-live-btn"
+              type="button"
+              class="flex-1 py-3 px-4 rounded-xl bg-surface hover:bg-zinc-800 active:scale-[0.99] border border-zinc-700 text-zinc-100 text-sm font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <svg class="w-4 h-4 text-crimson-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+              </svg>
+              <span>Push Live Update to User View</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Remote Feature Flags (Controls User Preview in Real Time) -->
+        <div class="pt-5 border-t border-zinc-800/80 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Remote Feature Flags</h3>
+            <span class="text-[11px] text-zinc-500">Syncs instantly to User Preview</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <!-- Toggle 1: Announcement Banner -->
+            <label class="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-surface border border-zinc-800 cursor-pointer hover:border-zinc-700 transition-colors">
+              <div>
+                <p class="text-xs font-medium text-white">Announcement Banner</p>
+                <p class="text-[11px] text-zinc-500">Pin top alert on user app</p>
+              </div>
+              <input id="toggle-banner" type="checkbox" checked class="sr-only peer" />
+              <div class="w-10 h-5.5 bg-zinc-800 rounded-full relative transition-colors peer-checked:bg-crimson-500 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4.5 after:h-4.5 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-[18px] p-0.5"></div>
+            </label>
+
+            <!-- Toggle 2: Maintenance Mode -->
+            <label class="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-surface border border-zinc-800 cursor-pointer hover:border-zinc-700 transition-colors">
+              <div>
+                <p class="text-xs font-medium text-white">Maintenance Mode</p>
+                <p class="text-[11px] text-zinc-500">Show lock overlay badge</p>
+              </div>
+              <input id="toggle-maintenance" type="checkbox" class="sr-only peer" />
+              <div class="w-10 h-5.5 bg-zinc-800 rounded-full relative transition-colors peer-checked:bg-crimson-500 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4.5 after:h-4.5 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-[18px] p-0.5"></div>
+            </label>
+
+            <!-- Toggle 3: Live Drop Badge -->
+            <label class="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-surface border border-zinc-800 cursor-pointer hover:border-zinc-700 transition-colors">
+              <div>
+                <p class="text-xs font-medium text-white">Show Status Badge</p>
+                <p class="text-[11px] text-zinc-500">Display active tag pill</p>
+              </div>
+              <input id="toggle-badge" type="checkbox" checked class="sr-only peer" />
+              <div class="w-10 h-5.5 bg-zinc-800 rounded-full relative transition-colors peer-checked:bg-crimson-500 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4.5 after:h-4.5 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-[18px] p-0.5"></div>
+            </label>
+
+            <!-- Toggle 4: Compact Feed -->
+            <label class="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-surface border border-zinc-800 cursor-pointer hover:border-zinc-700 transition-colors">
+              <div>
+                <p class="text-xs font-medium text-white">Realtime Feed Stream</p>
+                <p class="text-[11px] text-zinc-500">Show live updates list</p>
+              </div>
+              <input id="toggle-feed" type="checkbox" checked class="sr-only peer" />
+              <div class="w-10 h-5.5 bg-zinc-800 rounded-full relative transition-colors peer-checked:bg-crimson-500 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4.5 after:h-4.5 after:bg-white after:rounded-full after:transition-transform peer-checked:after:translate-x-[18px] p-0.5"></div>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT PANEL: Simulated User App Preview -->
+      <section class="lg:col-span-5 flex flex-col items-center">
+        <div class="w-full max-w-md bg-charcoal border border-zinc-800 rounded-[2rem] p-3 shadow-2xl">
+          <!-- Phone Frame Inner Screen -->
+          <div id="user-preview-card" class="bg-obsidian border border-zinc-800/80 rounded-[1.5rem] overflow-hidden flex flex-col min-h-[500px] transition-all">
+            <!-- Mock Status Bar -->
+            <div class="px-5 pt-3 pb-2 flex items-center justify-between text-[11px] font-mono text-zinc-400">
+              <span id="mock-clock">00:00</span>
+              <div class="w-16 h-4 rounded-full bg-zinc-900 border border-zinc-800"></div>
+              <div class="flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                <span>LIVE</span>
+              </div>
+            </div>
+
+            <!-- App Header -->
+            <div class="px-5 py-3 flex items-center justify-between border-b border-zinc-800/70">
+              <div>
+                <p class="text-[10px] font-mono uppercase tracking-wider text-zinc-500">User App Preview</p>
+                <h3 class="text-sm font-semibold text-white">Client Workspace</h3>
+              </div>
+              <span id="preview-status-badge" class="text-[10px] font-mono font-medium uppercase px-2 py-0.5 rounded-full bg-crimson-500/15 border border-crimson-500/40 text-crimson-400 transition-all">
+                LIVE v2.4
+              </span>
+            </div>
+
+            <!-- Announcement Banner (Controlled by toggle-banner) -->
+            <div id="preview-banner" class="mx-4 mt-4 p-3 rounded-xl bg-gradient-to-r from-crimson-900/50 to-surface border border-crimson-500/40 transition-all duration-300">
+              <div class="flex items-start gap-2.5">
+                <span id="preview-banner-type" class="mt-0.5 text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-crimson-500 text-white shrink-0">
+                  Update
+                </span>
+                <div class="min-w-0">
+                  <p id="preview-banner-title" class="text-xs font-semibold text-white truncate">New Feature Live</p>
+                  <p id="preview-banner-body" class="text-[11px] text-zinc-300 mt-0.5 leading-relaxed">
+                    Dark mode sync and instant push alerts are now enabled across all active sessions.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Maintenance Overlay Notice -->
+            <div id="preview-maintenance" class="hidden mx-4 mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 flex items-center gap-2.5">
+              <svg class="w-4 h-4 text-amber-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+              </svg>
+              <p class="text-[11px] text-amber-200 font-medium">Maintenance mode is active. Write actions are paused.</p>
+            </div>
+
+            <!-- Live Feed Section -->
+            <div id="preview-feed-container" class="p-4 flex-1 flex flex-col gap-3">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-mono uppercase tracking-wider text-zinc-500">Live Feed</span>
+                <span id="sync-indicator" class="text-[10px] font-mono text-zinc-500">Synced</span>
+              </div>
+
+              <div id="preview-feed" class="flex flex-col gap-2.5 max-h-64 overflow-y-auto pr-1">
+                <!-- Seeded Initial Feed Item -->
+                <div class="p-3 rounded-xl bg-surface border border-zinc-800/80">
+                  <div class="flex items-center justify-between gap-2 mb-1">
+                    <span class="text-[10px] font-mono uppercase text-crimson-400">System</span>
+                    <span class="text-[10px] font-mono text-zinc-500">Ready</span>
+                  </div>
+                  <p class="text-xs font-medium text-white">Connected to Admin Stream</p>
+                  <p class="text-[11px] text-zinc-400 mt-0.5">Use the left panel to push instant updates or test browser notifications.</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Mock Bottom Nav -->
+            <div class="mt-auto px-6 py-3 border-t border-zinc-800/70 flex items-center justify-between text-zinc-500">
+              <span class="text-crimson-500 text-[11px] font-medium">Home</span>
+              <span class="text-[11px]">Alerts</span>
+              <span class="text-[11px]">Settings</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Bottom Panel: Notification History Log -->
+    <section class="bg-charcoal border border-zinc-800/90 rounded-2xl p-5 sm:p-6">
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-800/80">
+        <div>
+          <h2 class="text-sm sm:text-base font-semibold text-white">Notification History Log</h2>
+          <p class="text-xs text-zinc-400 mt-0.5">Tracks every dispatched alert, timestamp, and delivery channel.</p>
+        </div>
+
+        <button
+          id="clear-history-btn"
+          type="button"
+          class="px-3 py-1.5 rounded-lg text-xs font-medium bg-surface hover:bg-zinc-800 border border-zinc-700 text-zinc-300 transition-colors cursor-pointer"
+        >
+          Clear Log
+        </button>
+      </div>
+
+      <div id="history-list" class="mt-4 space-y-2.5">
+        <div id="history-empty" class="text-center py-8 text-xs text-zinc-500 font-mono">
+          No notifications dispatched yet. Hit "Send Notification" above to test.
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      // ----- State -----
+      let selectedType = 'Update';
+      let selectedDelay = 0;
+      let countdownTimer = null;
+      let isSendingCountdown = false;
+
+      // Check if Notification API exists and whether we're inside a restricted frame
+      const supportsNotificationAPI = typeof window !== 'undefined' && 'Notification' in window;
+      const inCrossOriginIframe = (() => {
+        try {
+          return window.self !== window.top;
+        } catch (e) {
+          return true;
+        }
+      })();
+
+      // ----- DOM References -----
+      const permissionDot = document.getElementById('permission-dot');
+      const permissionLabel = document.getElementById('permission-label');
+      const enableBtn = document.getElementById('enable-notifications-btn');
+      const sandboxWarning = document.getElementById('sandbox-warning');
+      const sandboxWarningText = document.getElementById('sandbox-warning-text');
+
+      const titleInput = document.getElementById('notif-title');
+      const badgeInput = document.getElementById('notif-badge');
+      const bodyInput = document.getElementById('notif-body');
+      const sendBtn = document.getElementById('send-notification-btn');
+      const sendBtnLabel = document.getElementById('send-btn-label');
+      const pushLiveBtn = document.getElementById('push-live-btn');
+
+      const toggleBanner = document.getElementById('toggle-banner');
+      const toggleMaintenance = document.getElementById('toggle-maintenance');
+      const toggleBadge = document.getElementById('toggle-badge');
+      const toggleFeed = document.getElementById('toggle-feed');
+
+      const previewCard = document.getElementById('user-preview-card');
+      const previewBanner = document.getElementById('preview-banner');
+      const previewBannerType = document.getElementById('preview-banner-type');
+      const previewBannerTitle = document.getElementById('preview-banner-title');
+      const previewBannerBody = document.getElementById('preview-banner-body');
+      const previewStatusBadge = document.getElementById('preview-status-badge');
+      const previewMaintenance = document.getElementById('preview-maintenance');
+      const previewFeedContainer = document.getElementById('preview-feed-container');
+      const previewFeed = document.getElementById('preview-feed');
+      const syncIndicator = document.getElementById('sync-indicator');
+      const mockClock = document.getElementById('mock-clock');
+
+      const toastContainer = document.getElementById('toast-container');
+      const historyList = document.getElementById('history-list');
+      const historyEmpty = document.getElementById('history-empty');
+      const clearHistoryBtn = document.getElementById('clear-history-btn');
+
+      // ----- Helpers -----
+      function formatTime(date) {
+        return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      }
+
+      function updateMockClock() {
+        mockClock.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      }
+      updateMockClock();
+      setInterval(updateMockClock, 15000);
+
+      function escapeHTML(str) {
+        const div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+      }
+
+      // ----- Permission UI -----
+      function refreshPermissionUI() {
+        if (!supportsNotificationAPI) {
+          permissionDot.className = 'w-2 h-2 rounded-full bg-zinc-500';
+          permissionLabel.textContent = 'Unsupported';
+          sandboxWarning.classList.remove('hidden');
+          sandboxWarningText.textContent =
+            'This browser does not support the native Notification API. Notifications will display using the in-app toast system.';
+          return;
+        }
+
+        const state = Notification.permission;
+        if (state === 'granted') {
+          permissionDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+          permissionLabel.textContent = 'Granted';
+          enableBtn.classList.add('opacity-70');
+          enableBtn.querySelector('span').textContent = 'Notifications Enabled';
+        } else if (state === 'denied') {
+          permissionDot.className = 'w-2 h-2 rounded-full bg-crimson-500';
+          permissionLabel.textContent = 'Denied';
+          sandboxWarning.classList.remove('hidden');
+          sandboxWarningText.textContent =
+            'Browser notifications are blocked/denied. Alerts will gracefully fall back to in-app toast popups.';
+        } else {
+          permissionDot.className = 'w-2 h-2 rounded-full bg-amber-400';
+          permissionLabel.textContent = 'Default';
+        }
+
+        if (inCrossOriginIframe) {
+          sandboxWarning.classList.remove('hidden');
+        }
+      }
+
+      async function requestBrowserPermission() {
+        if (!supportsNotificationAPI) {
+          showToast('API Unavailable', 'Your browser does not support native notifications; using in-app toast mode.', 'Alert', 'FALLBACK');
+          return;
+        }
+
+        try {
+          const result = await Notification.requestPermission();
+          refreshPermissionUI();
+          if (result === 'granted') {
+            showToast('Permission Granted', 'Native browser notifications are now active for this session.', 'Update', 'NATIVE');
+          } else if (result === 'denied') {
+            showToast('Permission Denied', 'Falling back to in-app toast notifications.', 'Alert', 'FALLBACK');
+          } else {
+            showToast('Permission Dismissed', 'You can allow notifications anytime or use in-app toasts.', 'Update', 'DEFAULT');
+          }
+        } catch (err) {
+          sandboxWarning.classList.remove('hidden');
+          sandboxWarningText.textContent =
+            'Preview sandbox blocked the permission prompt. All alerts will display as in-app toast popups.';
+          showToast('Sandbox Restricted', 'Native permission prompt was blocked by this frame. Using in-app toast fallback.', 'Alert', 'SANDBOX');
+        }
+      }
+
+      // ----- Toast Banner -----
+      function showToast(title, body, type, badge) {
+        const toast = document.createElement('div');
+        toast.className =
+          'pointer-events-auto toast-enter bg-charcoal/95 backdrop-blur-xl border border-crimson-500/40 rounded-2xl p-4 shadow-2xl shadow-black/70 flex flex-col gap-1.5';
+
+        const typeColors = {
+          Update: 'bg-crimson-500/15 text-crimson-400 border-crimson-500/30',
+          Alert: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+          'Live Drop': 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+        };
+        const chipClass = typeColors[type] || typeColors.Update;
+
+        toast.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded border ${chipClass}">${escapeHTML(type)}</span>
+              ${badge ? `<span class="text-[10px] font-mono text-zinc-400">${escapeHTML(badge)}</span>` : ''}
+            </div>
+            <button type="button" class="text-zinc-500 hover:text-white text-xs leading-none cursor-pointer" aria-label="Dismiss">&times;</button>
+          </div>
+          <p class="text-sm font-semibold text-white">${escapeHTML(title)}</p>
+          <p class="text-xs text-zinc-300 leading-relaxed">${escapeHTML(body)}</p>
+        `;
+
+        toast.querySelector('button').addEventListener('click', () => toast.remove());
+        toastContainer.prepend(toast);
+
+        setTimeout(() => {
+          toast.style.transition = 'opacity 0.25s ease, transform 0.25s ease';
+          toast.style.opacity = '0';
+          toast.style.transform = 'translate3d(20px, 0, 0)';
+          setTimeout(() => toast.remove(), 260);
+        }, 5200);
+      }
+
+      // ----- History Log -----
+      function appendHistory({ title, body, type, badge, deliveryMode }) {
+        historyEmpty.classList.add('hidden');
+        const isNative = deliveryMode === 'Native Browser';
+        const row = document.createElement('div');
+        row.className =
+          'item-enter flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-xl bg-surface border border-zinc-800/80';
+
+        row.innerHTML = `
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2 mb-0.5">
+              <span class="text-xs font-semibold text-white">${escapeHTML(title)}</span>
+              <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-400">${escapeHTML(type)}</span>
+              ${badge ? `<span class="text-[10px] font-mono text-crimson-400">${escapeHTML(badge)}</span>` : ''}
+            </div>
+            <p class="text-xs text-zinc-400 truncate">${escapeHTML(body)}</p>
+          </div>
+          <div class="flex items-center gap-2.5 shrink-0">
+            <span class="text-[10px] font-mono px-2 py-0.5 rounded-full border ${
+              isNative
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                : 'bg-crimson-500/10 border-crimson-500/30 text-crimson-400'
+            }">${deliveryMode}</span>
+            <span class="text-[11px] font-mono text-zinc-500">${formatTime(new Date())}</span>
+          </div>
+        `;
+
+        historyList.prepend(row);
+      }
+
+      // ----- Dispatch Notification (Native + Fallback) -----
+      function dispatchNotification() {
+        const title = titleInput.value.trim() || 'PulseControl Update';
+        const body = bodyInput.value.trim() || 'A new live event has been triggered from the Admin panel.';
+        const badge = badgeInput.value.trim();
+
+        let deliveredNative = false;
+
+        if (supportsNotificationAPI && Notification.permission === 'granted') {
+          try {
+            const notif = new Notification(title, {
+              body: badge ? `[${badge}] ${body}` : body,
+              tag: `pulse-${Date.now()}`,
+            });
+            notif.onclick = () => {
+              window.focus();
+              notif.close();
+            };
+            deliveredNative = true;
+          } catch (err) {
+            // Some sandboxed iframes throw even when permission appears granted
+            deliveredNative = false;
+            sandboxWarning.classList.remove('hidden');
+          }
+        }
+
+        // Always show sleek in-app toast if native isn't delivered (or as immediate fallback)
+        if (!deliveredNative) {
+          showToast(title, body, selectedType, badge);
+        } else {
+          showToast(`${title} (Sent to OS)`, body, selectedType, badge);
+        }
+
+        appendHistory({
+          title,
+          body,
+          type: selectedType,
+          badge,
+          deliveryMode: deliveredNative ? 'Native Browser' : 'In-App Toast',
+        });
+
+        // Also pulse the user preview
+        pushLiveUpdate(false);
+      }
+
+      // ----- Push Live Update to User View -----
+      function pushLiveUpdate(logSync = true) {
+        const title = titleInput.value.trim() || 'New Update';
+        const body = bodyInput.value.trim() || 'Updated remotely from Admin Control.';
+        const badge = badgeInput.value.trim() || 'LIVE';
+
+        previewBannerType.textContent = selectedType;
+        previewBannerTitle.textContent = title;
+        previewBannerBody.textContent = body;
+        previewStatusBadge.textContent = badge;
+
+        // Trigger smooth hardware-accelerated pulse on preview card
+        previewCard.classList.remove('live-pulse');
+        void previewCard.offsetWidth; // Force reflow to restart animation
+        previewCard.classList.add('live-pulse');
+
+        // Prepend to Live Feed
+        const item = document.createElement('div');
+        item.className = 'item-enter p-3 rounded-xl bg-surface border border-crimson-500/30';
+        item.innerHTML = `
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <span class="text-[10px] font-mono uppercase text-crimson-400">${escapeHTML(selectedType)}</span>
+            <span class="text-[10px] font-mono text-zinc-500">${formatTime(new Date())}</span>
+          </div>
+          <p class="text-xs font-medium text-white">${escapeHTML(title)}</p>
+          <p class="text-[11px] text-zinc-400 mt-0.5">${escapeHTML(body)}</p>
+        `;
+        previewFeed.prepend(item);
+
+        // Keep feed clean (max 8 items)
+        while (previewFeed.children.length > 8) {
+          previewFeed.lastElementChild.remove();
+        }
+
+        syncIndicator.textContent = `Updated ${formatTime(new Date())}`;
+        syncIndicator.classList.add('text-crimson-400');
+        setTimeout(() => syncIndicator.classList.remove('text-crimson-400'), 1400);
+
+        if (logSync) {
+          showToast('Live View Updated', `"${title}" pushed to User App Preview.`, selectedType, 'SYNC');
+        }
+      }
+
+      // ----- Feature Flag Toggles -----
+      function syncFeatureFlags() {
+        previewBanner.classList.toggle('hidden', !toggleBanner.checked);
+        previewMaintenance.classList.toggle('hidden', !toggleMaintenance.checked);
+        previewStatusBadge.classList.toggle('hidden', !toggleBadge.checked);
+        previewFeedContainer.classList.toggle('hidden', !toggleFeed.checked);
+      }
+
+      // ----- Event Listeners -----
+      enableBtn.addEventListener('click', requestBrowserPermission);
+
+      document.querySelectorAll('.type-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectedType = btn.dataset.type;
+          document.querySelectorAll('.type-btn').forEach((b) => {
+            b.className =
+              'type-btn px-2.5 py-2 rounded-xl text-xs font-medium border transition-all cursor-pointer bg-surface border-zinc-800 text-zinc-400 hover:border-zinc-700';
+          });
+          btn.className =
+            'type-btn px-2.5 py-2 rounded-xl text-xs font-medium border transition-all cursor-pointer bg-crimson-500/15 border-crimson-500 text-white';
+        });
+      });
+
+      document.querySelectorAll('.delay-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectedDelay = Number(btn.dataset.delay);
+          document.querySelectorAll('.delay-btn').forEach((b) => {
+            b.className =
+              'delay-btn px-2.5 py-2 rounded-xl text-xs font-medium border transition-all cursor-pointer bg-surface border-zinc-800 text-zinc-400 hover:border-zinc-700';
+          });
+          btn.className =
+            'delay-btn px-2.5 py-2 rounded-xl text-xs font-medium border transition-all cursor-pointer bg-crimson-500/15 border-crimson-500 text-white';
+        });
+      });
+
+      sendBtn.addEventListener('click', () => {
+        if (isSendingCountdown) return;
+
+        if (selectedDelay === 0) {
+          dispatchNotification();
+          return;
+        }
+
+        // Countdown so user can switch tabs or minimize browser to test OS alert
+        isSendingCountdown = true;
+        let remaining = selectedDelay;
+        sendBtn.classList.add('opacity-80');
+        sendBtnLabel.textContent = `Sending in ${remaining}s...`;
+
+        countdownTimer = setInterval(() => {
+          remaining -= 1;
+          if (remaining <= 0) {
+            clearInterval(countdownTimer);
+            isSendingCountdown = false;
+            sendBtn.classList.remove('opacity-80');
+            sendBtnLabel.textContent = 'Send Notification';
+            dispatchNotification();
+          } else {
+            sendBtnLabel.textContent = `Sending in ${remaining}s...`;
+          }
+        }, 1000);
+      });
+
+      pushLiveBtn.addEventListener('click', () => pushLiveUpdate(true));
+
+      [toggleBanner, toggleMaintenance, toggleBadge, toggleFeed].forEach((el) =>
+        el.addEventListener('change', syncFeatureFlags)
+      );
+
+      clearHistoryBtn.addEventListener('click', () => {
+        historyList.innerHTML = '';
+        historyList.appendChild(historyEmpty);
+        historyEmpty.classList.remove('hidden');
+      });
+
+      // Initialize
+      refreshPermissionUI();
+      syncFeatureFlags();
+    })();
+  </script>
+</body>
+</html>
